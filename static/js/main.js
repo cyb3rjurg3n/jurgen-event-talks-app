@@ -8,6 +8,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // DOM Elements
     const refreshBtn = document.getElementById('refreshBtn');
     const refreshIcon = document.getElementById('refreshIcon');
+    const exportCsvBtn = document.getElementById('exportCsvBtn');
     const syncStatus = document.getElementById('syncStatus');
     const statusText = syncStatus.querySelector('.status-text');
     const statusIndicator = syncStatus.querySelector('.status-indicator');
@@ -103,6 +104,7 @@ document.addEventListener('DOMContentLoaded', () => {
             notesGrid.style.display = 'none';
             errorContainer.style.display = 'none';
             emptyContainer.style.display = 'none';
+            exportCsvBtn.style.display = 'none';
             
             refreshBtn.disabled = true;
             refreshIcon.classList.add('spinning');
@@ -110,6 +112,9 @@ document.addEventListener('DOMContentLoaded', () => {
             skeletonContainer.style.display = 'none';
             refreshBtn.disabled = false;
             refreshIcon.classList.remove('spinning');
+            if (notesData.length > 0) {
+                exportCsvBtn.style.display = 'inline-flex';
+            }
         }
     }
 
@@ -239,12 +244,37 @@ document.addEventListener('DOMContentLoaded', () => {
                         <span>Official Docs</span>
                         <i class="fa-solid fa-arrow-up-right-from-square"></i>
                     </a>
+                    <button class="btn btn-secondary btn-sm card-copy-btn" style="margin-left: auto;">
+                        <i class="fa-solid fa-copy"></i>
+                        <span>Copy</span>
+                    </button>
                     <button class="btn btn-twitter btn-sm card-tweet-btn">
                         <i class="fa-brands fa-x-twitter"></i>
                         <span>Tweet Update</span>
                     </button>
                 </div>
             `;
+
+            // Event listener for the card copy button
+            const copyBtn = card.querySelector('.card-copy-btn');
+            copyBtn.addEventListener('click', () => {
+                const textToCopy = `[BigQuery ${note.type}] (${note.date})\n\n${note.content_text}\n\nLink: ${note.link}`;
+                navigator.clipboard.writeText(textToCopy).then(() => {
+                    const icon = copyBtn.querySelector('i');
+                    const text = copyBtn.querySelector('span');
+                    icon.className = 'fa-solid fa-check';
+                    text.textContent = 'Copied!';
+                    showToast('Update details copied to clipboard.', 'success');
+                    
+                    setTimeout(() => {
+                        icon.className = 'fa-solid fa-copy';
+                        text.textContent = 'Copy';
+                    }, 2000);
+                }).catch(err => {
+                    console.error('Could not copy card text: ', err);
+                    showToast('Failed to copy. Try selecting manually.', 'error');
+                });
+            });
 
             // Event listener for the card tweet button
             const tweetBtn = card.querySelector('.card-tweet-btn');
@@ -411,10 +441,62 @@ document.addEventListener('DOMContentLoaded', () => {
         }, 4000);
     }
 
+    /* --- CSV Export Logic --- */
+    function exportToCSV() {
+        const filtered = notesData.filter(note => {
+            const category = getNormalizedCategory(note.type);
+            const matchesFilter = activeFilter === 'all' || category === activeFilter;
+            const term = searchQuery.toLowerCase();
+            const matchesSearch = !searchQuery || 
+                note.type.toLowerCase().includes(term) || 
+                note.date.toLowerCase().includes(term) || 
+                note.content_text.toLowerCase().includes(term);
+            return matchesFilter && matchesSearch;
+        });
+        
+        if (filtered.length === 0) {
+            showToast('No notes available to export.', 'error');
+            return;
+        }
+
+        const headers = ['Date', 'Type', 'Link', 'Description'];
+        const csvRows = [headers.map(h => `"${h}"`).join(",")];
+
+        filtered.forEach(note => {
+            const row = [
+                note.date,
+                note.type,
+                note.link,
+                note.content_text.replace(/"/g, '""')
+            ];
+            csvRows.push(row.map(val => `"${val}"`).join(","));
+        });
+
+        const csvString = csvRows.join("\n");
+        const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        
+        const link = document.createElement("a");
+        link.setAttribute("href", url);
+        
+        const dateStr = new Date().toISOString().split('T')[0];
+        const filename = `bigquery_release_notes_${activeFilter}_${dateStr}.csv`;
+        link.setAttribute("download", filename);
+        link.style.visibility = 'hidden';
+        
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        
+        showToast(`Exported ${filtered.length} updates to CSV.`, 'success');
+    }
+
     /* --- Event Listeners --- */
     
-    // Refresh buttons
+    // Refresh & Export buttons
     refreshBtn.addEventListener('click', () => fetchNotes(true));
+    exportCsvBtn.addEventListener('click', exportToCSV);
     errorRetryBtn.addEventListener('click', () => fetchNotes(true));
     
     // Search Box
